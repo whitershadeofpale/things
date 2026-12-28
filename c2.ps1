@@ -9,10 +9,17 @@ foreach ($f in 'Framework','Framework64') {
 (Get-WinEvent -Path "$ir\sysmon.evtx" -Oldest -MaxEvents 1).TimeCreated
 
 # w3wp ve alt süreç ağacının izleri
+$ir = 'C:\IR'
 $tree = @{}
+# XML'de geçersiz karakterler (ham ya da &#x5; biçiminde)
+$bad = '[\x00-\x08\x0B\x0C\x0E-\x1F]|&#x0*([0-8BCEF]|1[0-9A-F]);'
+
 Get-WinEvent -Path "$ir\sysmon.evtx" -Oldest | ForEach-Object {
-  $h = @{ Id = $_.Id }
-  ([xml]$_.ToXml()).Event.EventData.Data | ForEach-Object { $h[$_.Name] = $_.'#text' }
+  $raw = $_.ToXml()
+  $h = @{ Id = $_.Id; KontrolKarakteri = ($raw -match $bad) }
+  ([xml]($raw -replace $bad, '?')).Event.EventData.Data |
+    ForEach-Object { $h[$_.Name] = $_.'#text' }
+
   $hit = $h.Image -like '*\w3wp.exe' -or $h.ParentImage -like '*\w3wp.exe' -or
          $h.TargetImage -like '*\w3wp.exe' -or
          ($h.ParentProcessGuid -and $tree[$h.ParentProcessGuid]) -or
@@ -20,7 +27,7 @@ Get-WinEvent -Path "$ir\sysmon.evtx" -Oldest | ForEach-Object {
   if ($hit) {
     if ($h.Id -eq 1) { $tree[$h.ProcessGuid] = $true }
     [pscustomobject]$h | Select-Object UtcTime,Id,Image,ParentImage,CommandLine,
-      TargetFilename,SourceImage,QueryName,DestinationIp
+      TargetFilename,SourceImage,QueryName,DestinationIp,KontrolKarakteri
   }
 } | Export-Csv "$ir\w3wp.csv" -NoTypeInformation -Encoding UTF8
 
